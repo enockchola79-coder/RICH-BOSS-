@@ -1,0 +1,386 @@
+{
+  "entities": {
+    "PilotTask": {
+      "title": "PilotTask",
+      "description": "An assigned pilot operational task owned by an authenticated Ghost Line Ltd pilot, with optional online platform and social conversation context.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID matching /users/{userId}." },
+        "callsign": { "type": "string", "description": "Short flight or operational task identifier code (e.g., GL-402)." },
+        "title": { "type": "string", "description": "Concise task title shown on the dashboard." },
+        "description": { "type": "string", "description": "Optional detailed checklist notes or mission brief." },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "completed"], "description": "Current operational status." },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "critical"], "description": "Urgency/priority classification." },
+        "category": { "type": "string", "enum": ["pre_flight", "flight_ops", "post_flight", "maintenance", "briefing", "social_comms", "online_task"], "description": "Operational category." },
+        "aircraft": { "type": "string", "description": "Optional tail number or aircraft type." },
+        "dueLabel": { "type": "string", "description": "Optional due window or UTC schedule label." },
+        "platform": { "type": "string", "description": "Optional online or social media platform name." },
+        "platformUrl": { "type": "string", "description": "Optional https/http link to the online task or thread." },
+        "contactHandle": { "type": "string", "description": "Optional contact name or social handle." },
+        "lastMessage": { "type": "string", "description": "Optional latest message or stalled task context." },
+        "lastAiDraft": { "type": "string", "description": "Optional latest saved AI draft." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "callsign", "title", "status", "priority", "category", "createdAt", "updatedAt"]
+    },
+    "RoyaltyEntry": {
+      "title": "RoyaltyEntry",
+      "description": "Private artist royalty and distribution tracking record for works posted across social media platforms and distribution panels.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Artist Firebase Auth UID matching /users/{userId}." },
+        "workTitle": { "type": "string", "description": "Title of the artistic work." },
+        "artistName": { "type": "string", "description": "Optional artist or stage name." },
+        "workType": { "type": "string", "enum": ["music", "video", "visual_art", "podcast", "beat_sample", "writing"], "description": "Type of creative work." },
+        "platform": { "type": "string", "description": "Social media platform or distribution panel name." },
+        "isrcCode": { "type": "string", "description": "Optional ISRC, UPC, or content ID reference code." },
+        "distributionUrl": { "type": "string", "description": "Optional https/http link to the live release or distribution panel." },
+        "royaltySplitPct": { "type": "integer", "description": "Artist royalty share percentage (1 to 100)." },
+        "streamsCount": { "type": "integer", "description": "Reported views, streams, or plays count." },
+        "accruedCents": { "type": "integer", "description": "Accrued royalty balance in minor currency units (cents)." },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "ZMW", "KES", "NGN", "ZAR"], "description": "ISO currency code." },
+        "status": { "type": "string", "enum": ["tracking", "claim_submitted", "verified", "paid"], "description": "Royalty payout lifecycle status." },
+        "claimNotes": { "type": "string", "description": "Optional notes about rights ownership or distribution panel tickets." },
+        "lastClaimDraft": { "type": "string", "description": "Optional saved AI royalty claim letter." },
+        "payoutRail": { "type": "string", "enum": ["mobile_money", "bank_transfer", "card"], "description": "Optional preferred payout method type." },
+        "payoutProvider": { "type": "string", "description": "Optional bank, mobile money operator, or card brand name." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "workTitle", "workType", "platform", "royaltySplitPct", "streamsCount", "accruedCents", "currency", "status", "createdAt", "updatedAt"]
+    },
+    "MarketplaceListing": {
+      "title": "MarketplaceListing",
+      "description": "Public authenticated buy/sell listing for businesses and artists without PII.",
+      "type": "object",
+      "properties": {
+        "sellerId": { "type": "string", "description": "Creator Firebase Auth UID (immutable)." },
+        "sellerName": { "type": "string", "description": "Public display name or business label (no email/phone)." },
+        "title": { "type": "string", "description": "Listing headline." },
+        "description": { "type": "string", "description": "Optional offer description and deliverables." },
+        "listingType": { "type": "string", "enum": ["sell", "buy_request"], "description": "Whether listing offers an item for sale or seeks to buy." },
+        "category": { "type": "string", "enum": ["art_license", "music_beat", "merch", "brand_slot", "digital_asset", "service"], "description": "Marketplace category." },
+        "priceCents": { "type": "integer", "description": "Price or budget in minor currency units (cents)." },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "ZMW", "KES", "NGN", "ZAR"], "description": "ISO currency code." },
+        "licenseTerms": { "type": "string", "description": "Optional licensing, delivery, or escrow agreement terms." },
+        "proofUrl": { "type": "string", "description": "Optional https/http portfolio or product verification link." },
+        "platformTag": { "type": "string", "description": "Optional target platform or channel." },
+        "status": { "type": "string", "enum": ["active", "reserved", "sold", "paused"], "description": "Listing availability state." },
+        "visibility": { "type": "string", "enum": ["public", "private"], "description": "Visibility gate aligned with list security rules." },
+        "acceptedRails": { "type": "array", "items": { "type": "string" }, "description": "Optional accepted payment rail keys (no PII or account numbers)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["sellerId", "sellerName", "title", "listingType", "category", "priceCents", "currency", "status", "visibility", "createdAt", "updatedAt"]
+    },
+    "TradeOrder": {
+      "title": "TradeOrder",
+      "description": "Dual-party buyer/seller escrow-style trade agreement record with immutable terms and terminal state locks.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "description": "Referenced MarketplaceListing document ID." },
+        "listingTitle": { "type": "string", "description": "Snapshot title of the listing at trade creation." },
+        "buyerId": { "type": "string", "description": "Buyer Firebase Auth UID." },
+        "buyerName": { "type": "string", "description": "Buyer display name." },
+        "sellerId": { "type": "string", "description": "Seller Firebase Auth UID (must match listing sellerId and differ from buyerId)." },
+        "sellerName": { "type": "string", "description": "Seller display name." },
+        "priceCents": { "type": "integer", "description": "Agreed price in minor currency units." },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "ZMW", "KES", "NGN", "ZAR"], "description": "ISO currency code." },
+        "status": { "type": "string", "enum": ["requested", "escrow_held", "delivered", "completed", "disputed", "cancelled"], "description": "Escrow-style verification lifecycle state." },
+        "offerNote": { "type": "string", "description": "Optional buyer offer terms." },
+        "escrowRef": { "type": "string", "description": "Optional external payment/escrow verification reference." },
+        "paymentRail": { "type": "string", "enum": ["mobile_money", "bank_transfer", "card"], "description": "Optional payment method category used for escrow verification." },
+        "paymentProvider": { "type": "string", "description": "Optional bank, mobile money operator (e.g., MTN MoMo, Airtel Money, Zamtel Kwacha), or card network." },
+        "deliveryNote": { "type": "string", "description": "Optional seller proof-of-delivery note." },
+        "disputeReason": { "type": "string", "description": "Optional dispute reason recorded by buyer or seller." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["listingId", "listingTitle", "buyerId", "buyerName", "sellerId", "sellerName", "priceCents", "currency", "status", "createdAt", "updatedAt"]
+    },
+    "AdCampaign": {
+      "title": "AdCampaign",
+      "description": "Business promotional campaign shown in the Ghost Line sponsored showcase without PII.",
+      "type": "object",
+      "properties": {
+        "advertiserId": { "type": "string", "description": "Advertiser Firebase Auth UID." },
+        "advertiserName": { "type": "string", "description": "Public brand or business display name." },
+        "headline": { "type": "string", "description": "Sponsored ad headline." },
+        "bodyCopy": { "type": "string", "description": "Ad message copy." },
+        "targetAudience": { "type": "string", "description": "Intended audience segment." },
+        "placement": { "type": "string", "enum": ["marketplace_feed", "artist_spotlight", "banner"], "description": "Placement slot inside the app." },
+        "budgetCents": { "type": "integer", "description": "Campaign budget in minor currency units." },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "ZMW", "KES", "NGN", "ZAR"], "description": "ISO currency code." },
+        "ctaLabel": { "type": "string", "description": "Call-to-action button label." },
+        "ctaUrl": { "type": "string", "description": "Optional https/http destination link." },
+        "status": { "type": "string", "enum": ["draft", "active", "paused", "completed"], "description": "Campaign lifecycle status." },
+        "visibility": { "type": "string", "enum": ["public", "private"], "description": "Visibility gate aligned with list security rules." },
+        "impressionsCount": { "type": "integer", "description": "Tracked impression counter." },
+        "clicksCount": { "type": "integer", "description": "Tracked click counter." },
+        "fundingRail": { "type": "string", "enum": ["mobile_money", "bank_transfer", "card"], "description": "Optional campaign funding method type." },
+        "fundingProvider": { "type": "string", "description": "Optional bank, mobile money operator, or card brand." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["advertiserId", "advertiserName", "headline", "bodyCopy", "targetAudience", "placement", "budgetCents", "currency", "ctaLabel", "status", "visibility", "createdAt", "updatedAt"]
+    },
+    "SecurityReport": {
+      "title": "SecurityReport",
+      "description": "Private user-submitted security, copyright infringement, royalty dispute, or marketplace fraud report.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Reporter Firebase Auth UID matching /users/{userId}." },
+        "subject": { "type": "string", "description": "Concise issue summary." },
+        "reportType": { "type": "string", "enum": ["royalty_dispute", "copyright_infringement", "marketplace_fraud", "suspicious_ad", "account_security"], "description": "Category of security or rights report." },
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"], "description": "Reported risk level." },
+        "details": { "type": "string", "description": "Detailed report description." },
+        "referenceId": { "type": "string", "description": "Optional listing ID, order ID, or ISRC reference." },
+        "evidenceUrl": { "type": "string", "description": "Optional https/http evidence link." },
+        "status": { "type": "string", "enum": ["open", "under_review", "resolved"], "description": "Report resolution status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "subject", "reportType", "severity", "details", "status", "createdAt", "updatedAt"]
+    },
+    "ImprovementComment": {
+      "title": "ImprovementComment",
+      "description": "Shared authenticated member comment suggesting an improvement to suit modern society, with tamper-proof 1-member-1-vote support tracking and no PII.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "description": "Comment author Firebase Auth UID (immutable)." },
+        "authorName": { "type": "string", "description": "Public display name (no email/phone)." },
+        "title": { "type": "string", "description": "Concise improvement title." },
+        "body": { "type": "string", "description": "Detailed comment explaining what needs improvement and why." },
+        "area": { "type": "string", "enum": ["tasks", "royalties", "marketplace", "ads", "security", "accessibility", "payments", "ai_copilot", "design", "community"], "description": "App area targeted for improvement." },
+        "modernTag": { "type": "string", "enum": ["accessibility", "mobile_first", "privacy", "automation", "fair_pay", "transparency", "inclusivity", "speed"], "description": "Modern society pillar addressed by the suggestion." },
+        "status": { "type": "string", "enum": ["open", "prioritized", "in_progress", "implemented"], "description": "Lifecycle status of the member suggestion." },
+        "visibility": { "type": "string", "enum": ["public"], "description": "Public authenticated community visibility." },
+        "voterUids": { "type": "array", "items": { "type": "string" }, "description": "Unique UIDs of members supporting this improvement." },
+        "supportCount": { "type": "integer", "description": "Exact member support count matching voterUids.size." },
+        "improvementNote": { "type": "string", "description": "Optional outcome or status note." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["authorId", "authorName", "title", "body", "area", "modernTag", "status", "visibility", "voterUids", "supportCount", "createdAt", "updatedAt"]
+    },
+    "ModernizationAction": {
+      "title": "ModernizationAction",
+      "description": "AI-synthesized and community-adopted modernization plan derived from recurring member feedback to suit modern society.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "description": "Publisher Firebase Auth UID (immutable)." },
+        "authorName": { "type": "string", "description": "Public display name." },
+        "title": { "type": "string", "description": "Concise modernization plan title." },
+        "summary": { "type": "string", "description": "Why everyone needs this and how it fits modern society." },
+        "area": { "type": "string", "enum": ["tasks", "royalties", "marketplace", "ads", "security", "accessibility", "payments", "ai_copilot", "design", "community"], "description": "Primary app area improved." },
+        "modernTag": { "type": "string", "enum": ["accessibility", "mobile_first", "privacy", "automation", "fair_pay", "transparency", "inclusivity", "speed"], "description": "Modern society value delivered." },
+        "actionSteps": { "type": "array", "items": { "type": "string" }, "description": "Concrete upgrade steps." },
+        "basedOnCommentCount": { "type": "integer", "description": "Count of member comments synthesized." },
+        "sourceCommentIds": { "type": "array", "items": { "type": "string" }, "description": "Referenced ImprovementComment document IDs." },
+        "status": { "type": "string", "enum": ["proposed", "adopted", "implemented"], "description": "Adoption status." },
+        "visibility": { "type": "string", "enum": ["public"], "description": "Public authenticated roadmap visibility." },
+        "voterUids": { "type": "array", "items": { "type": "string" }, "description": "Unique UIDs backing this modernization action." },
+        "supportCount": { "type": "integer", "description": "Exact support count matching voterUids.size." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["authorId", "authorName", "title", "summary", "area", "modernTag", "actionSteps", "basedOnCommentCount", "status", "visibility", "voterUids", "supportCount", "createdAt", "updatedAt"]
+    },
+    "PaymentAccount": {
+      "title": "PaymentAccount",
+      "description": "Private user-owned masked payment or payout method reference for banks, mobile money (MTN, Airtel, Zamtel, etc.), and cards. Never stores raw card PAN, CVV, or PINs.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID matching /users/{userId}." },
+        "rail": { "type": "string", "enum": ["mobile_money", "bank_transfer", "card"], "description": "Payment rail category." },
+        "provider": { "type": "string", "description": "Bank name, mobile money network, or card brand." },
+        "accountHolder": { "type": "string", "description": "Account, wallet, or cardholder display name." },
+        "maskedRef": { "type": "string", "description": "Safe masked suffix or wallet phone label (blocks raw 13+ digit PANs)." },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "ZMW", "KES", "NGN", "ZAR"], "description": "ISO currency code." },
+        "countryLabel": { "type": "string", "description": "Optional country or region." },
+        "preferredAccount": { "type": "boolean", "description": "Whether this is the member's preferred payout/payment method." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "rail", "provider", "accountHolder", "maskedRef", "currency", "preferredAccount", "createdAt", "updatedAt"]
+    },
+    "MemberProfile": {
+      "title": "MemberProfile",
+      "description": "Private owner-only member login history record used to recognize returning members across devices and offline sessions. Stores no email, phone, or tokens.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID matching /users/{userId}." },
+        "displayName": { "type": "string", "description": "Member display name." },
+        "loginCount": { "type": "integer", "description": "Total recorded sign-in sessions (starts at 1, increments by +1)." },
+        "firstLoginAt": { "type": "string", "format": "date-time", "description": "Immutable first sign-in timestamp." },
+        "lastLoginAt": { "type": "string", "format": "date-time", "description": "Most recent sign-in timestamp." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "loginCount", "firstLoginAt", "lastLoginAt", "createdAt", "updatedAt"]
+    },
+    "ReferralCode": {
+      "title": "ReferralCode",
+      "description": "Unique shareable Ghost Line referral code owned by a signed-in member so 5 invited friends can redeem it.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "description": "Uppercase referral code matching document ID (e.g., GL-A1B2C3)." },
+        "userId": { "type": "string", "description": "Referrer Firebase Auth UID (immutable)." },
+        "displayName": { "type": "string", "description": "Public display name shown to invited friends." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["code", "userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "ReferralRedemption": {
+      "title": "ReferralRedemption",
+      "description": "Record keyed by inviteeUid proving a unique signed-in member redeemed a referrer's code and confirming when they actually accessed the app (blocks self-referral, duplicate claims, and payouts before app access).",
+      "type": "object",
+      "properties": {
+        "inviteeUid": { "type": "string", "description": "Invitee Firebase Auth UID matching document ID." },
+        "inviteeName": { "type": "string", "description": "Public display name of the invited member." },
+        "referrerId": { "type": "string", "description": "Referrer Firebase Auth UID (must differ from inviteeUid)." },
+        "code": { "type": "string", "description": "Verified referral code redeemed." },
+        "appAccessed": { "type": "boolean", "description": "True only after the invited member has accessed the Ghost Line app with a verified MemberProfile." },
+        "appAccessedAt": { "type": "string", "format": "date-time", "description": "Server timestamp recorded when the invitee accessed the app." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["inviteeUid", "inviteeName", "referrerId", "code", "appAccessed", "createdAt"]
+    },
+    "ReferralPayoutClaim": {
+      "title": "ReferralPayoutClaim",
+      "description": "Owner-isolated K10.00 (1000 ngwee / ZMW) payout claim queued for disbursement to Mobile Money (MTN, Airtel, Zamtel, etc.) or Bank Account once 5 unique invited members have accessed the app with the owner's referral code.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Referrer Firebase Auth UID." },
+        "code": { "type": "string", "description": "Owner's referral code." },
+        "inviteeUids": { "type": "array", "items": { "type": "string" }, "description": "Exactly 5 distinct verified invitee UIDs who redeemed this code and accessed the app." },
+        "rewardCents": { "type": "integer", "description": "Fixed reward amount in minor units (1000 = K10.00)." },
+        "currency": { "type": "string", "enum": ["ZMW"], "description": "Zambian Kwacha ISO code." },
+        "payoutRail": { "type": "string", "enum": ["mobile_money", "bank_transfer"], "description": "Payout channel." },
+        "payoutProvider": { "type": "string", "description": "Mobile money operator (MTN MoMo, Airtel Money, Zamtel Kwacha, etc.) or bank name." },
+        "accountHolder": { "type": "string", "description": "Account holder full name." },
+        "maskedRef": { "type": "string", "description": "Safe masked bank suffix or mobile money number (blocks raw 13+ digit PANs)." },
+        "status": { "type": "string", "enum": ["pending_review", "approved", "paid", "rejected"], "description": "Disbursement review state (starts pending_review; members cannot self-mark paid)." },
+        "claimRef": { "type": "string", "description": "Reference code for treasury tracking." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "code", "inviteeUids", "rewardCents", "currency", "payoutRail", "payoutProvider", "accountHolder", "maskedRef", "status", "claimRef", "createdAt", "updatedAt"]
+    },
+    "PublisherMetric": {
+      "title": "PublisherMetric",
+      "description": "Non-PII aggregate app download, access, session, foreground duration, and subscription tier record writable only by the owner and listable strictly by the verified publisher.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Member Firebase Auth UID." },
+        "installRecorded": { "type": "boolean", "description": "True once the member's unique install/first-open is counted." },
+        "appAccessed": { "type": "boolean", "description": "True once the member accessed the app." },
+        "sessionsCount": { "type": "integer", "description": "Total foreground app sessions recorded." },
+        "totalTimeSeconds": { "type": "integer", "description": "Cumulative foreground time spent in seconds." },
+        "subscriptionTier": { "type": "string", "enum": ["free", "supporter", "pro"], "description": "Subscription tier (starts free; cannot be self-upgraded by client)." },
+        "lastActiveAt": { "type": "string", "format": "date-time", "description": "Server timestamp of latest activity." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "installRecorded", "appAccessed", "sessionsCount", "totalTimeSeconds", "subscriptionTier", "lastActiveAt", "createdAt", "updatedAt"]
+    },
+    "PublisherVaultConfig": {
+      "title": "PublisherVaultConfig",
+      "description": "Strictly publisher-only revenue rate estimates and billing/ad integration status. Invisible to regular users.",
+      "type": "object",
+      "properties": {
+        "downloadRateCents": { "type": "integer", "description": "Estimated ZMW minor units per unique download." },
+        "subscriptionMonthlyCents": { "type": "integer", "description": "Estimated ZMW minor units per paid subscriber/month." },
+        "hourlyEngagementRateCents": { "type": "integer", "description": "Estimated ZMW minor units per active hour." },
+        "currency": { "type": "string", "enum": ["ZMW", "USD", "EUR", "GBP", "KES", "NGN", "ZAR"], "description": "Reporting currency." },
+        "playBillingStatus": { "type": "string", "description": "External billing setup status label." },
+        "adNetworkStatus": { "type": "string", "description": "External ad network setup status label." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["downloadRateCents", "subscriptionMonthlyCents", "hourlyEngagementRateCents", "currency", "updatedAt"]
+    },
+    "PublisherPayoutAccount": {
+      "title": "PublisherPayoutAccount",
+      "description": "Strictly publisher-only masked payout destination reference (Airtel Money, MTN MoMo, masked card suffix, or bank). Blocks raw 13+ digit card numbers.",
+      "type": "object",
+      "properties": {
+        "rail": { "type": "string", "enum": ["mobile_money", "bank_transfer", "card"], "description": "Payout channel type." },
+        "provider": { "type": "string", "description": "Provider name (e.g., Airtel Money, MTN MoMo, Airtel Pay Card)." },
+        "accountHolder": { "type": "string", "description": "Account holder label." },
+        "maskedRef": { "type": "string", "description": "Safe masked suffix only (blocks 13+ consecutive digits)." },
+        "notes": { "type": "string", "description": "Optional non-sensitive label." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["rail", "provider", "accountHolder", "maskedRef", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/PilotTask" },
+      "description": "User-scoped pilot operational tasks for Ghost Line Ltd."
+    },
+    "/users/{userId}/royalties/{royaltyId}": {
+      "schema": { "$ref": "#/entities/RoyaltyEntry" },
+      "description": "User-scoped artist royalty and distribution panel claims."
+    },
+    "/marketplaceListings/{listingId}": {
+      "schema": { "$ref": "#/entities/MarketplaceListing" },
+      "description": "Authenticated business buy/sell marketplace listings with no PII."
+    },
+    "/tradeOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/TradeOrder" },
+      "description": "Dual-party buyer and seller escrow-style trade orders."
+    },
+    "/adCampaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/AdCampaign" },
+      "description": "Sponsored business advertising campaigns with public active showcase."
+    },
+    "/users/{userId}/securityReports/{reportId}": {
+      "schema": { "$ref": "#/entities/SecurityReport" },
+      "description": "Private user-submitted security, dispute, and copyright reports."
+    },
+    "/improvementComments/{commentId}": {
+      "schema": { "$ref": "#/entities/ImprovementComment" },
+      "description": "Shared authenticated member improvement comments with consensus voting."
+    },
+    "/modernizationActions/{actionId}": {
+      "schema": { "$ref": "#/entities/ModernizationAction" },
+      "description": "Shared AI-synthesized modernization roadmap actions adopted from member consensus."
+    },
+    "/users/{userId}/paymentAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/PaymentAccount" },
+      "description": "Private masked bank, mobile money, and card references owned by the user."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/MemberProfile" },
+      "description": "Owner-only returning member profile and login count record."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCode" },
+      "description": "Shareable member referral codes readable by signed-in users for redemption."
+    },
+    "/referralRedemptions/{inviteeUid}": {
+      "schema": { "$ref": "#/entities/ReferralRedemption" },
+      "description": "Immutable 1-per-member referral redemptions proving 5 unique invites."
+    },
+    "/users/{userId}/referralPayouts/{claimId}": {
+      "schema": { "$ref": "#/entities/ReferralPayoutClaim" },
+      "description": "Private K10.00 mobile money / bank payout claims for qualified referrals."
+    },
+    "/publisherMetrics/{userId}": {
+      "schema": { "$ref": "#/entities/PublisherMetric" },
+      "description": "Non-PII app usage/download/duration metrics listable strictly by the verified publisher."
+    },
+    "/publisherVault/{docId}": {
+      "schema": { "$ref": "#/entities/PublisherVaultConfig" },
+      "description": "Strictly publisher-only monetization estimate configuration."
+    },
+    "/publisherPayoutAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/PublisherPayoutAccount" },
+      "description": "Strictly publisher-only masked payout accounts vault."
+    }
+  }
+}

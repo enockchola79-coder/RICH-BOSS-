@@ -1,0 +1,6 @@
+{
+  "name": "Ghost Line",
+  "description": "Pilot task operations, artist royalty tracking across social platforms and distribution panels, protected buy/sell marketplace, AI ad studio, and security center for Ghost Line Ltd.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1004 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidSafeUrl(url) {
+      return url is string &&
+             url.size() <= 500 &&
+             (url.size() == 0 || url.matches('^https?://.*'));
+    }
+
+    function isValidCurrency(code) {
+      return code in ['USD', 'EUR', 'GBP', 'ZMW', 'KES', 'NGN', 'ZAR'];
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidPaymentRail(rail) {
+      return rail in ['mobile_money', 'bank_transfer', 'card'];
+    }
+
+    function isValidPaymentProvider(provider) {
+      return provider is string && provider.size() <= 60;
+    }
+
+    function isValidMediaAttachment(item) {
+      return item is map &&
+             item.keys().hasAll(['id', 'fileName', 'mimeType', 'kind', 'sizeBytes']) &&
+             item.keys().hasOnly(['id', 'fileName', 'mimeType', 'kind', 'sizeBytes', 'durationMs', 'localPath', 'remoteUrl']) &&
+             item.id is string && item.id.size() >= 1 && item.id.size() <= 64 &&
+             item.fileName is string && item.fileName.size() >= 1 && item.fileName.size() <= 120 &&
+             item.mimeType is string && item.mimeType.size() >= 1 && item.mimeType.size() <= 80 &&
+             item.kind in ['audio', 'video', 'image', 'document'] &&
+             item.sizeBytes is int && item.sizeBytes >= 0 && item.sizeBytes <= 52428800 &&
+             (!('durationMs' in item) || (item.durationMs is int && item.durationMs >= 0 && item.durationMs <= 86400000)) &&
+             (!('localPath' in item) || (item.localPath is string && item.localPath.size() <= 200)) &&
+             (!('remoteUrl' in item) || isValidSafeUrl(item.remoteUrl));
+    }
+
+    function isValidMediaList(list) {
+      return list is list &&
+             list.size() <= 6 &&
+             (list.size() < 1 || isValidMediaAttachment(list[0])) &&
+             (list.size() < 2 || isValidMediaAttachment(list[1])) &&
+             (list.size() < 3 || isValidMediaAttachment(list[2])) &&
+             (list.size() < 4 || isValidMediaAttachment(list[3])) &&
+             (list.size() < 5 || isValidMediaAttachment(list[4])) &&
+             (list.size() < 6 || isValidMediaAttachment(list[5]));
+    }
+
+    function isValidCoverThumb(thumb) {
+      return thumb is string && thumb.size() <= 65000;
+    }
+
+    function isValidStatus(status) {
+      return status in ['pending', 'in_progress', 'completed'];
+    }
+
+    function isValidPriority(priority) {
+      return priority in ['low', 'medium', 'high', 'critical'];
+    }
+
+    function isValidCategory(category) {
+      return category in ['pre_flight', 'flight_ops', 'post_flight', 'maintenance', 'briefing', 'social_comms', 'online_task'];
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. Pilot Tasks (Private per-user)
+    // -------------------------------------------------------------------------
+    function isValidPilotTask(data, ownerUid) {
+      return data.userId is string &&
+             data.userId == ownerUid &&
+             data.callsign is string && data.callsign.size() >= 1 && data.callsign.size() <= 24 &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 600)) &&
+             isValidStatus(data.status) &&
+             isValidPriority(data.priority) &&
+             isValidCategory(data.category) &&
+             (!('aircraft' in data) || (data.aircraft is string && data.aircraft.size() <= 40)) &&
+             (!('dueLabel' in data) || (data.dueLabel is string && data.dueLabel.size() <= 40)) &&
+             (!('platform' in data) || (data.platform is string && data.platform.size() <= 40)) &&
+             (!('platformUrl' in data) || isValidSafeUrl(data.platformUrl)) &&
+             (!('contactHandle' in data) || (data.contactHandle is string && data.contactHandle.size() <= 80)) &&
+             (!('lastMessage' in data) || (data.lastMessage is string && data.lastMessage.size() <= 1000)) &&
+             (!('lastAiDraft' in data) || (data.lastAiDraft is string && data.lastAiDraft.size() <= 1500)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId}/tasks/{taskId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(taskId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(taskId) &&
+                       incoming().keys().hasAll(['userId', 'callsign', 'title', 'status', 'priority', 'category', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'callsign', 'title', 'description', 'status', 'priority',
+                         'category', 'aircraft', 'dueLabel', 'platform', 'platformUrl',
+                         'contactHandle', 'lastMessage', 'lastAiDraft', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPilotTask(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(taskId) &&
+                       isValidPilotTask(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['lastAiDraft', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'callsign', 'title', 'description', 'status', 'priority', 'category',
+                           'aircraft', 'dueLabel', 'platform', 'platformUrl', 'contactHandle',
+                           'lastMessage', 'lastAiDraft', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(taskId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Artist Royalties & Distribution Ledger (Private per-user)
+    // -------------------------------------------------------------------------
+    function isValidRoyaltyEntry(data, ownerUid) {
+      return data.userId is string &&
+             data.userId == ownerUid &&
+             data.workTitle is string && data.workTitle.size() >= 2 && data.workTitle.size() <= 120 &&
+             (!('artistName' in data) || (data.artistName is string && data.artistName.size() <= 80)) &&
+             data.workType in ['music', 'video', 'visual_art', 'podcast', 'beat_sample', 'writing'] &&
+             data.platform is string && data.platform.size() >= 2 && data.platform.size() <= 50 &&
+             (!('isrcCode' in data) || (data.isrcCode is string && data.isrcCode.size() <= 40)) &&
+             (!('distributionUrl' in data) || isValidSafeUrl(data.distributionUrl)) &&
+             data.royaltySplitPct is int && data.royaltySplitPct >= 1 && data.royaltySplitPct <= 100 &&
+             data.streamsCount is int && data.streamsCount >= 0 && data.streamsCount <= 2000000000 &&
+             data.accruedCents is int && data.accruedCents >= 0 && data.accruedCents <= 1000000000 &&
+             isValidCurrency(data.currency) &&
+             data.status in ['tracking', 'claim_submitted', 'verified', 'paid'] &&
+             (!('claimNotes' in data) || (data.claimNotes is string && data.claimNotes.size() <= 800)) &&
+             (!('lastClaimDraft' in data) || (data.lastClaimDraft is string && data.lastClaimDraft.size() <= 2000)) &&
+             (!('payoutRail' in data) || isValidPaymentRail(data.payoutRail)) &&
+             (!('payoutProvider' in data) || isValidPaymentProvider(data.payoutProvider)) &&
+             (!('mediaAttachments' in data) || isValidMediaList(data.mediaAttachments)) &&
+             (!('coverThumbBase64' in data) || isValidCoverThumb(data.coverThumbBase64)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId}/royalties/{royaltyId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(royaltyId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(royaltyId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'workTitle', 'workType', 'platform', 'royaltySplitPct',
+                         'streamsCount', 'accruedCents', 'currency', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'workTitle', 'artistName', 'workType', 'platform', 'isrcCode',
+                         'distributionUrl', 'royaltySplitPct', 'streamsCount', 'accruedCents',
+                         'currency', 'status', 'claimNotes', 'lastClaimDraft',
+                         'payoutRail', 'payoutProvider', 'mediaAttachments', 'coverThumbBase64',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidRoyaltyEntry(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(royaltyId) &&
+                       isValidRoyaltyEntry(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['lastClaimDraft', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'workTitle', 'artistName', 'workType', 'platform', 'isrcCode',
+                           'distributionUrl', 'royaltySplitPct', 'streamsCount', 'accruedCents',
+                           'currency', 'status', 'claimNotes', 'lastClaimDraft',
+                           'payoutRail', 'payoutProvider', 'mediaAttachments', 'coverThumbBase64',
+                           'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(royaltyId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. Business Buy & Sell Marketplace (No PII; owner-only mutations)
+    // -------------------------------------------------------------------------
+    function isValidMarketplaceListing(data) {
+      return data.sellerId is string && data.sellerId.size() >= 1 && data.sellerId.size() <= 128 &&
+             data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 80 &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+             data.listingType in ['sell', 'buy_request'] &&
+             data.category in ['art_license', 'music_beat', 'merch', 'brand_slot', 'digital_asset', 'service'] &&
+             data.priceCents is int && data.priceCents >= 0 && data.priceCents <= 1000000000 &&
+             isValidCurrency(data.currency) &&
+             (!('licenseTerms' in data) || (data.licenseTerms is string && data.licenseTerms.size() <= 600)) &&
+             (!('proofUrl' in data) || isValidSafeUrl(data.proofUrl)) &&
+             (!('platformTag' in data) || (data.platformTag is string && data.platformTag.size() <= 50)) &&
+             data.status in ['active', 'reserved', 'sold', 'paused'] &&
+             data.visibility in ['public', 'private'] &&
+             (!('acceptedRails' in data) || (data.acceptedRails is list && data.acceptedRails.size() <= 3)) &&
+             (!('mediaAttachments' in data) || isValidMediaList(data.mediaAttachments)) &&
+             (!('coverThumbBase64' in data) || isValidCoverThumb(data.coverThumbBase64)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /marketplaceListings/{listingId} {
+      // Strictly enforce query filter: only public listings or seller's own listings
+      allow list: if isSignedIn() &&
+                     (resource.data.visibility == 'public' || resource.data.sellerId == request.auth.uid);
+      allow get: if isSignedIn() &&
+                    isValidId(listingId) &&
+                    (resource.data.visibility == 'public' || resource.data.sellerId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(listingId) &&
+                       incoming().keys().hasAll([
+                         'sellerId', 'sellerName', 'title', 'listingType', 'category',
+                         'priceCents', 'currency', 'status', 'visibility', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'sellerId', 'sellerName', 'title', 'description', 'listingType',
+                         'category', 'priceCents', 'currency', 'licenseTerms', 'proofUrl',
+                         'platformTag', 'status', 'visibility', 'acceptedRails',
+                         'mediaAttachments', 'coverThumbBase64', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidMarketplaceListing(incoming()) &&
+                       incoming().sellerId == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+                       isValidId(listingId) &&
+                       isValidMarketplaceListing(incoming()) &&
+                       existing().sellerId == request.auth.uid &&
+                       incoming().sellerId == existing().sellerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'sellerName', 'title', 'description', 'listingType', 'category',
+                           'priceCents', 'currency', 'licenseTerms', 'proofUrl', 'platformTag',
+                           'status', 'visibility', 'acceptedRails', 'mediaAttachments',
+                           'coverThumbBase64', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(listingId) &&
+                       existing().sellerId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. Dual-Party Trade Orders (Escrow-style verification, immutable terms)
+    // -------------------------------------------------------------------------
+    function isValidTradeOrder(data) {
+      return data.listingId is string && isValidId(data.listingId) &&
+             data.listingTitle is string && data.listingTitle.size() >= 2 && data.listingTitle.size() <= 120 &&
+             data.buyerId is string && data.buyerId.size() >= 1 && data.buyerId.size() <= 128 &&
+             data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 80 &&
+             data.sellerId is string && data.sellerId.size() >= 1 && data.sellerId.size() <= 128 &&
+             data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 80 &&
+             data.buyerId != data.sellerId &&
+             data.priceCents is int && data.priceCents >= 0 && data.priceCents <= 1000000000 &&
+             isValidCurrency(data.currency) &&
+             data.status in ['requested', 'escrow_held', 'delivered', 'completed', 'disputed', 'cancelled'] &&
+             (!('offerNote' in data) || (data.offerNote is string && data.offerNote.size() <= 600)) &&
+             (!('escrowRef' in data) || (data.escrowRef is string && data.escrowRef.size() <= 120)) &&
+             (!('paymentRail' in data) || isValidPaymentRail(data.paymentRail)) &&
+             (!('paymentProvider' in data) || isValidPaymentProvider(data.paymentProvider)) &&
+             (!('deliveryNote' in data) || (data.deliveryNote is string && data.deliveryNote.size() <= 600)) &&
+             (!('disputeReason' in data) || (data.disputeReason is string && data.disputeReason.size() <= 600)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /tradeOrders/{orderId} {
+      // Strictly buyer or seller only
+      allow list: if isSignedIn() &&
+                     (resource.data.buyerId == request.auth.uid || resource.data.sellerId == request.auth.uid);
+      allow get: if isSignedIn() &&
+                    isValidId(orderId) &&
+                    (resource.data.buyerId == request.auth.uid || resource.data.sellerId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(orderId) &&
+                       incoming().keys().hasAll([
+                         'listingId', 'listingTitle', 'buyerId', 'buyerName', 'sellerId',
+                         'sellerName', 'priceCents', 'currency', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'listingId', 'listingTitle', 'buyerId', 'buyerName', 'sellerId',
+                         'sellerName', 'priceCents', 'currency', 'status', 'offerNote',
+                         'escrowRef', 'paymentRail', 'paymentProvider', 'deliveryNote',
+                         'disputeReason', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTradeOrder(incoming()) &&
+                       incoming().buyerId == request.auth.uid &&
+                       incoming().status == 'requested' &&
+                       exists(/databases/$(database)/documents/marketplaceListings/$(incoming().listingId)) &&
+                       get(/databases/$(database)/documents/marketplaceListings/$(incoming().listingId)).data.sellerId == incoming().sellerId &&
+                       get(/databases/$(database)/documents/marketplaceListings/$(incoming().listingId)).data.status == 'active';
+
+      allow update: if isSignedIn() &&
+                       isValidId(orderId) &&
+                       isValidTradeOrder(incoming()) &&
+                       (existing().buyerId == request.auth.uid || existing().sellerId == request.auth.uid) &&
+                       !(existing().status in ['completed', 'cancelled']) &&
+                       incoming().listingId == existing().listingId &&
+                       incoming().listingTitle == existing().listingTitle &&
+                       incoming().buyerId == existing().buyerId &&
+                       incoming().buyerName == existing().buyerName &&
+                       incoming().sellerId == existing().sellerId &&
+                       incoming().sellerName == existing().sellerName &&
+                       incoming().priceCents == existing().priceCents &&
+                       incoming().currency == existing().currency &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Buyer secures escrow reference (requested -> escrow_held)
+                         (existing().buyerId == request.auth.uid &&
+                          existing().status == 'requested' &&
+                          incoming().status == 'escrow_held' &&
+                          (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'escrowRef', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'escrowRef', 'paymentRail', 'paymentProvider', 'updatedAt']))) ||
+                         // Seller marks delivered (escrow_held -> delivered)
+                         (existing().sellerId == request.auth.uid &&
+                          existing().status == 'escrow_held' &&
+                          incoming().status == 'delivered' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveryNote', 'updatedAt'])) ||
+                         // Buyer verifies delivery and releases completion (delivered -> completed)
+                         (existing().buyerId == request.auth.uid &&
+                          existing().status == 'delivered' &&
+                          incoming().status == 'completed' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                         // Either party raises dispute while in escrow or delivered
+                         (existing().status in ['escrow_held', 'delivered'] &&
+                          incoming().status == 'disputed' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'disputeReason', 'updatedAt'])) ||
+                         // Either party cancels before escrow is held
+                         (existing().status == 'requested' &&
+                          incoming().status == 'cancelled' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                       );
+
+      // Preserve audit ledger
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Business Advertising Campaigns (Public active showcase, no PII)
+    // -------------------------------------------------------------------------
+    function isValidAdCampaign(data) {
+      return data.advertiserId is string && data.advertiserId.size() >= 1 && data.advertiserId.size() <= 128 &&
+             data.advertiserName is string && data.advertiserName.size() >= 1 && data.advertiserName.size() <= 80 &&
+             data.headline is string && data.headline.size() >= 3 && data.headline.size() <= 90 &&
+             data.bodyCopy is string && data.bodyCopy.size() >= 5 && data.bodyCopy.size() <= 400 &&
+             data.targetAudience is string && data.targetAudience.size() >= 2 && data.targetAudience.size() <= 100 &&
+             data.placement in ['marketplace_feed', 'artist_spotlight', 'banner'] &&
+             data.budgetCents is int && data.budgetCents >= 0 && data.budgetCents <= 1000000000 &&
+             isValidCurrency(data.currency) &&
+             data.ctaLabel is string && data.ctaLabel.size() >= 2 && data.ctaLabel.size() <= 30 &&
+             (!('ctaUrl' in data) || isValidSafeUrl(data.ctaUrl)) &&
+             data.status in ['draft', 'active', 'paused', 'completed'] &&
+             data.visibility in ['public', 'private'] &&
+             (!('impressionsCount' in data) || (data.impressionsCount is int && data.impressionsCount >= 0)) &&
+             (!('clicksCount' in data) || (data.clicksCount is int && data.clicksCount >= 0)) &&
+             (!('fundingRail' in data) || isValidPaymentRail(data.fundingRail)) &&
+             (!('fundingProvider' in data) || isValidPaymentProvider(data.fundingProvider)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /adCampaigns/{campaignId} {
+      allow list: if isSignedIn() &&
+                     ((resource.data.visibility == 'public' && resource.data.status == 'active') ||
+                      resource.data.advertiserId == request.auth.uid);
+      allow get: if isSignedIn() &&
+                    isValidId(campaignId) &&
+                    ((resource.data.visibility == 'public' && resource.data.status == 'active') ||
+                     resource.data.advertiserId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(campaignId) &&
+                       incoming().keys().hasAll([
+                         'advertiserId', 'advertiserName', 'headline', 'bodyCopy', 'targetAudience',
+                         'placement', 'budgetCents', 'currency', 'ctaLabel', 'status',
+                         'visibility', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'advertiserId', 'advertiserName', 'headline', 'bodyCopy', 'targetAudience',
+                         'placement', 'budgetCents', 'currency', 'ctaLabel', 'ctaUrl',
+                         'status', 'visibility', 'impressionsCount', 'clicksCount',
+                         'fundingRail', 'fundingProvider', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidAdCampaign(incoming()) &&
+                       incoming().advertiserId == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+                       isValidId(campaignId) &&
+                       isValidAdCampaign(incoming()) &&
+                       incoming().advertiserId == existing().advertiserId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (existing().advertiserId == request.auth.uid &&
+                          (
+                            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'visibility', 'updatedAt']) ||
+                            incoming().diff(existing()).affectedKeys().hasOnly([
+                              'advertiserName', 'headline', 'bodyCopy', 'targetAudience', 'placement',
+                              'budgetCents', 'currency', 'ctaLabel', 'ctaUrl', 'status', 'visibility',
+                              'fundingRail', 'fundingProvider', 'updatedAt'
+                            ])
+                          )) ||
+                         // Signed-in engagement increment (+1 only on active public ad)
+                         (existing().visibility == 'public' &&
+                          existing().status == 'active' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['clicksCount', 'updatedAt']) &&
+                          incoming().clicksCount == (('clicksCount' in existing() ? existing().clicksCount : 0) + 1)) ||
+                         (existing().visibility == 'public' &&
+                          existing().status == 'active' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['impressionsCount', 'updatedAt']) &&
+                          incoming().impressionsCount == (('impressionsCount' in existing() ? existing().impressionsCount : 0) + 1))
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(campaignId) &&
+                       existing().advertiserId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. Security, Dispute & Copyright Reports (Private per-user audit log)
+    // -------------------------------------------------------------------------
+    function isValidSecurityReport(data, ownerUid) {
+      return data.userId is string &&
+             data.userId == ownerUid &&
+             data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 120 &&
+             data.reportType in ['royalty_dispute', 'copyright_infringement', 'marketplace_fraud', 'suspicious_ad', 'account_security'] &&
+             data.severity in ['low', 'medium', 'high', 'critical'] &&
+             data.details is string && data.details.size() >= 10 && data.details.size() <= 1500 &&
+             (!('referenceId' in data) || (data.referenceId is string && data.referenceId.size() <= 120)) &&
+             (!('evidenceUrl' in data) || isValidSafeUrl(data.evidenceUrl)) &&
+             data.status in ['open', 'under_review', 'resolved'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId}/securityReports/{reportId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(reportId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(reportId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'subject', 'reportType', 'severity', 'details',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'subject', 'reportType', 'severity', 'details',
+                         'referenceId', 'evidenceUrl', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidSecurityReport(incoming(), userId) &&
+                       incoming().status == 'open';
+
+      allow update: if isOwner(userId) &&
+                       isValidId(reportId) &&
+                       isValidSecurityReport(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().reportType == existing().reportType &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'subject', 'severity', 'details', 'referenceId', 'evidenceUrl', 'status', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(reportId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. Member Improvement Comments (Public authenticated board, 1-vote lock)
+    // -------------------------------------------------------------------------
+    function isValidImprovementArea(area) {
+      return area in [
+        'tasks', 'royalties', 'marketplace', 'ads', 'security',
+        'accessibility', 'payments', 'ai_copilot', 'design', 'community'
+      ];
+    }
+
+    function isValidModernTag(tag) {
+      return tag in [
+        'accessibility', 'mobile_first', 'privacy', 'automation',
+        'fair_pay', 'transparency', 'inclusivity', 'speed'
+      ];
+    }
+
+    function isSingleMemberVoteToggle() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['voterUids', 'supportCount', 'updatedAt']) &&
+             incoming().voterUids is list &&
+             incoming().voterUids.size() <= 500 &&
+             incoming().supportCount is int &&
+             incoming().supportCount == incoming().voterUids.size() &&
+             (
+               // Upvote (+1, own UID only)
+               (!(request.auth.uid in existing().voterUids) &&
+                incoming().voterUids.hasAll(existing().voterUids) &&
+                incoming().voterUids.size() == existing().voterUids.size() + 1 &&
+                request.auth.uid in incoming().voterUids) ||
+               // Remove vote (-1, own UID only)
+               ((request.auth.uid in existing().voterUids) &&
+                existing().voterUids.hasAll(incoming().voterUids) &&
+                incoming().voterUids.size() == existing().voterUids.size() - 1 &&
+                !(request.auth.uid in incoming().voterUids))
+             );
+    }
+
+    function isValidImprovementComment(data) {
+      return data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             data.body is string && data.body.size() >= 5 && data.body.size() <= 1000 &&
+             isValidImprovementArea(data.area) &&
+             isValidModernTag(data.modernTag) &&
+             data.status in ['open', 'prioritized', 'in_progress', 'implemented'] &&
+             data.visibility == 'public' &&
+             data.voterUids is list && data.voterUids.size() <= 500 &&
+             data.supportCount is int && data.supportCount == data.voterUids.size() &&
+             (!('improvementNote' in data) || (data.improvementNote is string && data.improvementNote.size() <= 600)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /improvementComments/{commentId} {
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow get: if isSignedIn() && isValidId(commentId) && resource.data.visibility == 'public';
+
+      allow create: if isSignedIn() &&
+                       isValidId(commentId) &&
+                       incoming().keys().hasAll([
+                         'authorId', 'authorName', 'title', 'body', 'area', 'modernTag',
+                         'status', 'visibility', 'voterUids', 'supportCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'authorId', 'authorName', 'title', 'body', 'area', 'modernTag',
+                         'status', 'visibility', 'voterUids', 'supportCount', 'improvementNote',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidImprovementComment(incoming()) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().status == 'open' &&
+                       incoming().voterUids == [request.auth.uid] &&
+                       incoming().supportCount == 1;
+
+      allow update: if isSignedIn() &&
+                       isValidId(commentId) &&
+                       isValidImprovementComment(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().visibility == existing().visibility &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (existing().authorId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'title', 'body', 'area', 'modernTag', 'status', 'improvementNote', 'updatedAt'
+                          ])) ||
+                         isSingleMemberVoteToggle()
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(commentId) &&
+                       existing().authorId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. Community Modernization Actions (AI-synthesized shared roadmap)
+    // -------------------------------------------------------------------------
+    function isValidModernizationAction(data) {
+      return data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 600 &&
+             isValidImprovementArea(data.area) &&
+             isValidModernTag(data.modernTag) &&
+             data.actionSteps is list && data.actionSteps.size() >= 1 && data.actionSteps.size() <= 6 &&
+             data.basedOnCommentCount is int && data.basedOnCommentCount >= 0 && data.basedOnCommentCount <= 1000 &&
+             (!('sourceCommentIds' in data) || (data.sourceCommentIds is list && data.sourceCommentIds.size() <= 20)) &&
+             data.status in ['proposed', 'adopted', 'implemented'] &&
+             data.visibility == 'public' &&
+             data.voterUids is list && data.voterUids.size() <= 500 &&
+             data.supportCount is int && data.supportCount == data.voterUids.size() &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /modernizationActions/{actionId} {
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow get: if isSignedIn() && isValidId(actionId) && resource.data.visibility == 'public';
+
+      allow create: if isSignedIn() &&
+                       isValidId(actionId) &&
+                       incoming().keys().hasAll([
+                         'authorId', 'authorName', 'title', 'summary', 'area', 'modernTag',
+                         'actionSteps', 'basedOnCommentCount', 'status', 'visibility',
+                         'voterUids', 'supportCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'authorId', 'authorName', 'title', 'summary', 'area', 'modernTag',
+                         'actionSteps', 'basedOnCommentCount', 'sourceCommentIds', 'status',
+                         'visibility', 'voterUids', 'supportCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidModernizationAction(incoming()) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().status == 'proposed' &&
+                       incoming().voterUids == [request.auth.uid] &&
+                       incoming().supportCount == 1;
+
+      allow update: if isSignedIn() &&
+                       isValidId(actionId) &&
+                       isValidModernizationAction(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().visibility == existing().visibility &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (existing().authorId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                         isSingleMemberVoteToggle()
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(actionId) &&
+                       existing().authorId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. Private Payment & Payout Accounts (Banks, Mobile Money, Masked Cards)
+    //    NEVER stores raw 13+ digit card numbers (PAN), CVVs, or PINs.
+    // -------------------------------------------------------------------------
+    function isValidPaymentAccount(data, ownerUid) {
+      return data.userId is string &&
+             data.userId == ownerUid &&
+             isValidPaymentRail(data.rail) &&
+             data.provider is string && data.provider.size() >= 2 && data.provider.size() <= 60 &&
+             data.accountHolder is string && data.accountHolder.size() >= 2 && data.accountHolder.size() <= 80 &&
+             data.maskedRef is string && data.maskedRef.size() >= 3 && data.maskedRef.size() <= 40 &&
+             !(data.maskedRef.matches('.*[0-9]{13,}.*')) &&
+             isValidCurrency(data.currency) &&
+             (!('countryLabel' in data) || (data.countryLabel is string && data.countryLabel.size() <= 50)) &&
+             data.preferredAccount is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId}/paymentAccounts/{accountId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(accountId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(accountId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'rail', 'provider', 'accountHolder',
+                         'maskedRef', 'currency', 'preferredAccount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'rail', 'provider', 'accountHolder',
+                         'maskedRef', 'currency', 'countryLabel', 'preferredAccount',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPaymentAccount(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(accountId) &&
+                       isValidPaymentAccount(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'rail', 'provider', 'accountHolder', 'maskedRef',
+                         'currency', 'countryLabel', 'preferredAccount', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(accountId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. Returning Member Profile (Owner-only login count & history, no PII)
+    // -------------------------------------------------------------------------
+    function isValidMemberProfile(data, ownerUid) {
+      return data.userId is string &&
+             data.userId == ownerUid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.loginCount is int && data.loginCount >= 1 && data.loginCount <= 1000000 &&
+             isValidTimestamp(data.firstLoginAt) &&
+             isValidTimestamp(data.lastLoginAt) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      // Strictly owner get only (no list enumeration of members)
+      allow get: if isOwner(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'loginCount',
+                         'firstLoginAt', 'lastLoginAt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'loginCount',
+                         'firstLoginAt', 'lastLoginAt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidMemberProfile(incoming(), userId) &&
+                       incoming().loginCount == 1;
+
+      allow update: if isOwner(userId) &&
+                       isValidMemberProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().firstLoginAt == existing().firstLoginAt &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         incoming().loginCount == existing().loginCount ||
+                         incoming().loginCount == existing().loginCount + 1
+                       ) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'loginCount', 'lastLoginAt', 'updatedAt'
+                       ]);
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. Referral Share Codes, 5-Friend Redemptions & K10 Payout Claims
+    // -------------------------------------------------------------------------
+    function isValidReferralCodeStr(code) {
+      return code is string && code.matches('^GL-[A-Z0-9]{6}$');
+    }
+
+    match /referralCodes/{code} {
+      // Signed-in members can look up a code to redeem it or list their own code
+      allow get: if isSignedIn() && isValidReferralCodeStr(code);
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidReferralCodeStr(code) &&
+                       incoming().keys().hasAll(['code', 'userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['code', 'userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().code == code &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 80 &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isSignedIn() &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       incoming().code == existing().code &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 80 &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    match /referralRedemptions/{inviteeUid} {
+      // Only the referrer or the invitee may view a redemption record
+      allow get: if isSignedIn() &&
+                    (request.auth.uid == inviteeUid || resource.data.referrerId == request.auth.uid);
+      allow list: if isSignedIn() &&
+                     (resource.data.referrerId == request.auth.uid || resource.data.inviteeUid == request.auth.uid);
+
+      // Strictly 1 redemption per invitee UID; blocks self-referrals; verifies code owner exists.
+      // appAccessed == true is ONLY allowed when the invitee has a MemberProfile (actually accessed the app).
+      allow create: if isSignedIn() &&
+                       request.auth.uid == inviteeUid &&
+                       incoming().keys().hasAll(['inviteeUid', 'inviteeName', 'referrerId', 'code', 'appAccessed', 'createdAt']) &&
+                       incoming().keys().hasOnly(['inviteeUid', 'inviteeName', 'referrerId', 'code', 'appAccessed', 'appAccessedAt', 'createdAt']) &&
+                       incoming().inviteeUid == request.auth.uid &&
+                       incoming().inviteeName is string && incoming().inviteeName.size() >= 1 && incoming().inviteeName.size() <= 80 &&
+                       incoming().referrerId is string && incoming().referrerId != request.auth.uid &&
+                       isValidReferralCodeStr(incoming().code) &&
+                       incoming().appAccessed is bool &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       exists(/databases/$(database)/documents/referralCodes/$(incoming().code)) &&
+                       get(/databases/$(database)/documents/referralCodes/$(incoming().code)).data.userId == incoming().referrerId &&
+                       (
+                         (incoming().appAccessed == false && !('appAccessedAt' in incoming())) ||
+                         (incoming().appAccessed == true &&
+                          'appAccessedAt' in incoming() &&
+                          isValidTimestamp(incoming().appAccessedAt) &&
+                          exists(/databases/$(database)/documents/users/$(request.auth.uid)))
+                       );
+
+      // Strictly one-way confirmation: invitee flips appAccessed false/missing -> true after accessing the app.
+      allow update: if isSignedIn() &&
+                       request.auth.uid == inviteeUid &&
+                       existing().inviteeUid == request.auth.uid &&
+                       (!('appAccessed' in existing()) || existing().appAccessed == false) &&
+                       incoming().appAccessed == true &&
+                       'appAccessedAt' in incoming() &&
+                       isValidTimestamp(incoming().appAccessedAt) &&
+                       exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                       incoming().inviteeUid == existing().inviteeUid &&
+                       incoming().inviteeName == existing().inviteeName &&
+                       incoming().referrerId == existing().referrerId &&
+                       incoming().code == existing().code &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['appAccessed', 'appAccessedAt']);
+
+      allow delete: if false;
+    }
+
+    function isVerifiedInviteeForClaim(inviteeUid, referrerUid, code) {
+      return inviteeUid is string &&
+             inviteeUid != referrerUid &&
+             get(/databases/$(database)/documents/referralRedemptions/$(inviteeUid)).data.referrerId == referrerUid &&
+             get(/databases/$(database)/documents/referralRedemptions/$(inviteeUid)).data.code == code &&
+             get(/databases/$(database)/documents/referralRedemptions/$(inviteeUid)).data.appAccessed == true &&
+             get(/databases/$(database)/documents/referralRedemptions/$(inviteeUid)).data.appAccessedAt is timestamp &&
+             exists(/databases/$(database)/documents/users/$(inviteeUid));
+    }
+
+    match /users/{userId}/referralPayouts/{claimId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(claimId);
+
+      // Members can ONLY queue a K10.00 (1000 ngwee ZMW) payout claim with 5 DISTINCT invitees who accessed the app.
+      // Never accepts raw 13+ digit card numbers/PANs; cannot self-mark status as 'paid'.
+      allow create: if isOwner(userId) &&
+                       isValidId(claimId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'code', 'inviteeUids', 'rewardCents', 'currency',
+                         'payoutRail', 'payoutProvider', 'accountHolder', 'maskedRef',
+                         'status', 'claimRef', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'code', 'inviteeUids', 'rewardCents', 'currency',
+                         'payoutRail', 'payoutProvider', 'accountHolder', 'maskedRef',
+                         'status', 'claimRef', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().userId == userId &&
+                       isValidReferralCodeStr(incoming().code) &&
+                       incoming().rewardCents == 1000 &&
+                       incoming().currency == 'ZMW' &&
+                       incoming().payoutRail in ['mobile_money', 'bank_transfer'] &&
+                       incoming().payoutProvider is string && incoming().payoutProvider.size() >= 2 && incoming().payoutProvider.size() <= 60 &&
+                       incoming().accountHolder is string && incoming().accountHolder.size() >= 2 && incoming().accountHolder.size() <= 80 &&
+                       incoming().maskedRef is string && incoming().maskedRef.size() >= 3 && incoming().maskedRef.size() <= 40 &&
+                       !(incoming().maskedRef.matches('.*[0-9]{13,}.*')) &&
+                       incoming().status == 'pending_review' &&
+                       incoming().claimRef is string && incoming().claimRef.size() >= 4 && incoming().claimRef.size() <= 40 &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().inviteeUids is list &&
+                       incoming().inviteeUids.size() == 5 &&
+                       incoming().inviteeUids.toSet().size() == 5 &&
+                       isVerifiedInviteeForClaim(incoming().inviteeUids[0], userId, incoming().code) &&
+                       isVerifiedInviteeForClaim(incoming().inviteeUids[1], userId, incoming().code) &&
+                       isVerifiedInviteeForClaim(incoming().inviteeUids[2], userId, incoming().code) &&
+                       isVerifiedInviteeForClaim(incoming().inviteeUids[3], userId, incoming().code) &&
+                       isVerifiedInviteeForClaim(incoming().inviteeUids[4], userId, incoming().code);
+
+      // Members cannot modify reward amount or self-approve disbursement
+      allow update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 12. Private Publisher Console (Metrics, Revenue Model & Masked Payout Vault)
+    //     Strictly invisible to the public and non-publisher members.
+    //     NEVER stores raw 13+ digit card numbers (PAN), CVVs, or PINs.
+    // -------------------------------------------------------------------------
+    function isPublisher() {
+      return isSignedIn() &&
+             request.auth.token.email is string &&
+             request.auth.token.email.lower() == 'enockchola79@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    match /publisherMetrics/{userId} {
+      // Only the verified publisher can list all member metrics; members can only read their own doc.
+      allow list: if isPublisher();
+      allow get: if isOwner(userId) || isPublisher();
+
+      allow create: if isOwner(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'installRecorded', 'appAccessed', 'sessionsCount',
+                         'totalTimeSeconds', 'subscriptionTier', 'lastActiveAt',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'installRecorded', 'appAccessed', 'sessionsCount',
+                         'totalTimeSeconds', 'subscriptionTier', 'lastActiveAt',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().userId == userId &&
+                       incoming().installRecorded == true &&
+                       incoming().appAccessed == true &&
+                       incoming().sessionsCount == 1 &&
+                       incoming().totalTimeSeconds is int &&
+                       incoming().totalTimeSeconds >= 0 &&
+                       incoming().totalTimeSeconds <= 7200 &&
+                       incoming().subscriptionTier == 'free' &&
+                       isValidTimestamp(incoming().lastActiveAt) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if (isOwner(userId) &&
+                        incoming().userId == existing().userId &&
+                        incoming().installRecorded == existing().installRecorded &&
+                        incoming().appAccessed == true &&
+                        incoming().subscriptionTier == existing().subscriptionTier &&
+                        incoming().createdAt == existing().createdAt &&
+                        incoming().sessionsCount is int &&
+                        incoming().sessionsCount >= existing().sessionsCount &&
+                        incoming().sessionsCount <= existing().sessionsCount + 1 &&
+                        incoming().totalTimeSeconds is int &&
+                        incoming().totalTimeSeconds >= existing().totalTimeSeconds &&
+                        incoming().totalTimeSeconds <= existing().totalTimeSeconds + 7200 &&
+                        isValidTimestamp(incoming().lastActiveAt) &&
+                        isValidTimestamp(incoming().updatedAt) &&
+                        incoming().diff(existing()).affectedKeys().hasOnly([
+                          'appAccessed', 'sessionsCount', 'totalTimeSeconds', 'lastActiveAt', 'updatedAt'
+                        ])) ||
+                       (isPublisher() &&
+                        incoming().userId == existing().userId &&
+                        incoming().createdAt == existing().createdAt &&
+                        incoming().subscriptionTier in ['free', 'supporter', 'pro'] &&
+                        isValidTimestamp(incoming().updatedAt) &&
+                        incoming().diff(existing()).affectedKeys().hasOnly([
+                          'subscriptionTier', 'updatedAt'
+                        ]));
+
+      allow delete: if false;
+    }
+
+    match /publisherVault/{docId} {
+      allow get, list: if isPublisher();
+      allow create, update: if isPublisher() &&
+                               docId == 'config' &&
+                               incoming().keys().hasAll([
+                                 'downloadRateCents', 'subscriptionMonthlyCents',
+                                 'hourlyEngagementRateCents', 'currency', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'downloadRateCents', 'subscriptionMonthlyCents',
+                                 'hourlyEngagementRateCents', 'currency',
+                                 'playBillingStatus', 'adNetworkStatus', 'updatedAt'
+                               ]) &&
+                               incoming().downloadRateCents is int && incoming().downloadRateCents >= 0 && incoming().downloadRateCents <= 1000000 &&
+                               incoming().subscriptionMonthlyCents is int && incoming().subscriptionMonthlyCents >= 0 && incoming().subscriptionMonthlyCents <= 10000000 &&
+                               incoming().hourlyEngagementRateCents is int && incoming().hourlyEngagementRateCents >= 0 && incoming().hourlyEngagementRateCents <= 1000000 &&
+                               isValidCurrency(incoming().currency) &&
+                               (!('playBillingStatus' in incoming()) || (incoming().playBillingStatus is string && incoming().playBillingStatus.size() <= 80)) &&
+                               (!('adNetworkStatus' in incoming()) || (incoming().adNetworkStatus is string && incoming().adNetworkStatus.size() <= 80)) &&
+                               isValidTimestamp(incoming().updatedAt);
+      allow delete: if false;
+    }
+
+    match /publisherPayoutAccounts/{accountId} {
+      allow get, list: if isPublisher();
+      allow create, update: if isPublisher() &&
+                               isValidId(accountId) &&
+                               incoming().keys().hasAll([
+                                 'rail', 'provider', 'accountHolder', 'maskedRef',
+                                 'createdAt', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'rail', 'provider', 'accountHolder', 'maskedRef',
+                                 'notes', 'createdAt', 'updatedAt'
+                               ]) &&
+                               isValidPaymentRail(incoming().rail) &&
+                               incoming().provider is string && incoming().provider.size() >= 2 && incoming().provider.size() <= 60 &&
+                               incoming().accountHolder is string && incoming().accountHolder.size() >= 2 && incoming().accountHolder.size() <= 80 &&
+                               incoming().maskedRef is string && incoming().maskedRef.size() >= 3 && incoming().maskedRef.size() <= 40 &&
+                               !(incoming().maskedRef.matches('.*[0-9]{13,}.*')) &&
+                               (!('notes' in incoming()) || (incoming().notes is string && incoming().notes.size() <= 160)) &&
+                               isValidTimestamp(incoming().createdAt) &&
+                               isValidTimestamp(incoming().updatedAt);
+      allow delete: if isPublisher() && isValidId(accountId);
+    }
+  }
+}
